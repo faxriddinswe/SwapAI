@@ -11,6 +11,7 @@ import os
 import random
 import sqlite3
 import stat
+import sys
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass
@@ -375,7 +376,7 @@ def _prepare_db_file(path: Path) -> None:
     st = path.lstat()
     if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
         raise SessionStoreError(f"{path} is a symlink or not a regular file; refusing to use it.")
-    if os.name == "posix":
+    if sys.platform != "win32":
         if st.st_uid != os.getuid():
             raise SessionStoreError(f"{path} is not owned by the current user; refusing it.")
         path.chmod(0o600)

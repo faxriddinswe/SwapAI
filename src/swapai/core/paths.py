@@ -6,6 +6,7 @@ import contextlib
 import os
 import shutil
 import stat
+import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -83,7 +84,7 @@ class ProjectPaths:
             raise PathSecurityError(f"{name} is a symlink; refusing to use it.")
         if not stat.S_ISDIR(st.st_mode):
             raise PathSecurityError(f"{name} exists but is not a directory.")
-        if os.name == "posix" and st.st_uid != os.getuid():
+        if sys.platform != "win32" and st.st_uid != os.getuid():
             raise PathSecurityError(f"{name} is not owned by the current user.")
 
     def _ensure_gitignore(self) -> None:

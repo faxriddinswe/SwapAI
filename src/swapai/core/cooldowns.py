@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 import os
 import sqlite3
+import sys
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -64,7 +65,7 @@ class CooldownStore:
                 parent.mkdir(parents=True, exist_ok=True)
                 if os.name == "posix":
                     parent.chmod(0o700)
-            if os.name == "posix" and path.exists() and path.lstat().st_uid != os.getuid():
+            if sys.platform != "win32" and path.exists() and path.lstat().st_uid != os.getuid():
                 raise CooldownStoreError(f"State database is owned by another user: {path}")
             flags = os.O_CREAT | os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0)
             fd = os.open(path, flags, 0o600)

@@ -6,6 +6,7 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
@@ -196,7 +197,7 @@ def _open_at(path: str, start: float) -> None:
 def test_concurrent_first_open_processes(tmp_path: Path) -> None:
     if "fork" not in multiprocessing.get_all_start_methods():
         pytest.skip("fork unavailable")
-    ctx = multiprocessing.get_context("fork")
+    ctx = cast("Any", multiprocessing.get_context("fork"))
     for trial in range(40):
         path = str(tmp_path / f"p{trial}" / "state.db")
         start = time.time() + 0.15
