@@ -268,7 +268,11 @@ async def test_search_skips_and_asks_for_hardlinks_and_new_sensitive(ctx: ToolCo
     if sys.platform != "win32":
         os.link(ctx.root / "a.txt", ctx.root / "hard.txt")
     r = await SearchTool().run({"pattern": "needle"}, ctx)
-    assert "0 match" in r.text and "token.json" not in r.text and ".ssh" not in r.text
+    assert "token.json" not in r.text and ".ssh" not in r.text
+    if sys.platform == "win32":  # no hard link was created, so a.txt is searched normally
+        assert "a.txt:1" in r.text
+    else:
+        assert "0 match" in r.text
 
 
 async def test_read_hardlink_needs_approval(ctx: ToolContext) -> None:

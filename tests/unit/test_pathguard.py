@@ -35,7 +35,12 @@ def test_non_string_rejected(root: Path) -> None:
 
 def test_ok_paths(root: Path) -> None:
     assert resolve_inside(root, "a.txt") == (root / "a.txt").resolve()
-    assert resolve_inside(root, str(root / "a.txt")) == (root / "a.txt").resolve()
+    if sys.platform == "win32":
+        # Drive letters and ':' are refused on purpose (alternate data streams): use relative paths.
+        with pytest.raises(ToolPathError):
+            resolve_inside(root, str(root / "a.txt"))
+    else:
+        assert resolve_inside(root, str(root / "a.txt")) == (root / "a.txt").resolve()
     assert resolve_inside(root, "sub/../a.txt") == (root / "a.txt").resolve()
     assert resolve_inside(root, "new/dir/f.txt").name == "f.txt"
     assert inspect_path(root, ".").rel == "."

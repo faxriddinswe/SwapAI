@@ -20,6 +20,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
+import posixpath
 import re
 import shlex
 import sys
@@ -92,7 +93,7 @@ def _check_one(argv: list[str], depth: int) -> str | None:
     if (
         exe in {"chmod", "chown", "chgrp"}
         and ("R" in _flags(rest) or "--recursive" in lowered)
-        and any(os.path.normpath(t) in _SYSTEM_DIRS for t in targets)
+        and any(posixpath.normpath(t.replace("\\", "/")) in _SYSTEM_DIRS for t in targets)
     ):
         return "recursive permission change on system paths is not allowed"
     if (
