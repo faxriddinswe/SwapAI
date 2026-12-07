@@ -1,0 +1,36 @@
+# SwapAI runtime state
+.swapai/
+*.db
+*.sqlite
+*.log
+logs/
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+
+# Claude Code local settings
+.claude/settings.local.json
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+dist/
+build/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
