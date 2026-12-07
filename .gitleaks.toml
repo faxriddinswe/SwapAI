@@ -1,0 +1,14 @@
+title = "SwapAI gitleaks config"
+
+[extend]
+useDefault = true
+
+# The redaction tests intentionally contain fake, synthetic secrets (sequential
+# letters, truncated PEM stubs) to prove they get masked. Only these two files
+# are exempt; everything else is still scanned.
+[[allowlists]]
+description = "Synthetic secrets in redaction and failover tests"
+paths = [
+  '''tests/unit/test_redact\.py''',
+  '''tests/integration/test_failover_flows\.py''',
+]

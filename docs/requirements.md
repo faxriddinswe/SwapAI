@@ -43,7 +43,7 @@ Plain statements of v1 scope:
 ### 3.3 Router
 - FR-20: Candidates = enabled AND available AND not in cooldown.
 - FR-21: Filter by task type (code edit prefers CLI; Q&A may use API). Heuristic plus user override.
-- FR-22: Sort by user priority, then fewest recent failures.
+- FR-22: Sort by user priority first (lower number = tried first). Ties are broken by task type (for code edits, CLI backends with `code_edit` come first), then fewest recent failures, then name. An explicit user priority therefore always beats the task-type preference.
 - FR-23: `LimitError` -> cooldown until `reset_at` or default, write handoff, next.
 - FR-24: `TransientError` -> limited retries, exponential backoff with jitter.
 - FR-25: `AuthError` -> disable for the session and tell the user how to fix.

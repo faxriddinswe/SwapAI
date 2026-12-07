@@ -59,7 +59,7 @@ Hard design rule (applies to every row): files under the project directory (`<pr
 | ID | STRIDE | Threat | Mitigation | Phase |
 |----|--------|--------|------------|-------|
 | T1 | Information disclosure | Secret appears in logs, DB, HANDOFF.md, errors, terminal output | Central redaction filter at every sink (logging, DB writer, handoff writer, exception formatter, UI) with known-key exact match plus patterns | P3 (filter), P4/P5 (sinks), P8 (verify) |
-| T2 | Information disclosure | Secret committed to public repo | `.gitignore` for `.swapai/`, `.env*`; pre-commit secret scanner; handoff scrubbed | P2 (scanner), P7 (init) |
+| T2 | Information disclosure | Secret committed to public repo | `.gitignore` for `.swapai/`; `.env*` on the sensitive-path deny list; pre-commit secret scanner; handoff scrubbed | P2 (scanner), P7 (init) |
 | T3 | Elevation of privilege | Path traversal / symlink escape via file tools | Resolve real path, component-wise containment, deny on failure (section 7) | P4 |
 | T4 | Elevation of privilege | Command injection / destructive command | Approval default, deny-list, `shell=False`, timeouts, env scrub (section 8) | P4 |
 | T5 | Tampering | Prompt injection changes config, approves commands, reads secrets | Hard rules section 9; config writes only by user-typed commands | P3, P4 |
@@ -107,14 +107,14 @@ IDs are from docs/requirements.md. Items without an ID there yet are cited by na
 
 - Storage: environment variable, then OS keychain (keyring), and nothing else. No `.env` file, config-file, or other plaintext fallback exists. Never in config files, DB, HANDOFF.md, or TASK.md. (docs/requirements.md FR-52 mentions a `.env` fallback; that must be aligned to this decision.)
 - Redaction filter (single module, used by all sinks):
-  - Exact-match: every key currently loaded in memory is registered with the filter and replaced by `[REDACTED:<provider>]`.
+  - Exact-match: every key currently loaded in memory is registered with the filter and replaced by `[REDACTED]` (provider-labelled masks such as `[REDACTED:<provider>]` are a possible later enhancement).
   - Pattern-based: common formats (provider key prefixes, `Bearer ...`, `Authorization:` headers, `-----BEGIN ... PRIVATE KEY-----`, JWT-like strings, `KEY=value` for names containing KEY/TOKEN/SECRET/PASSWORD). Exact patterns will be written and tested in P8; do not hardcode vendor-prefix assumptions without checking current formats (UNVERIFIED).
   - Applied to: log records, stdout/stderr display, SQLite writes, HANDOFF.md generation, exception messages and tracebacks, tool results before they are sent back to a model, and the text of subprocess output.
   - Fail closed: if redaction raises, drop the content and log a generic error.
 - Redaction is best-effort; it cannot catch transformed secrets (base64, split strings). Documented as residual risk R4.
 - Model-facing: tool results from `read_file` of known secret paths (see deny list below) are blocked, not just redacted.
 - Default sensitive-path deny list for read tools (even inside root): `.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `.git/config` (may hold tokens in remote URLs), `.swapai/` internals, `.npmrc`, `.pypirc`, `.netrc`. User can override per path with explicit approval.
-- `.gitignore` entries SwapAI adds/checks at init: `.swapai/`, `.env`, `.env.*`. Pre-commit: ship a `.pre-commit-config.yaml` using a secret scanner (e.g. gitleaks or detect-secrets; choice to be made and version-pinned in Phase 2).
+- `.gitignore` entry SwapAI adds/checks at init: `.swapai/` only (`.env` and `.env.*` stay covered by the sensitive-path deny list above, not by init). Pre-commit: ship a `.pre-commit-config.yaml` using a secret scanner (e.g. gitleaks or detect-secrets; choice to be made and version-pinned in Phase 2).
 - `.swapai/HANDOFF.md` and `TASK.md` are gitignored; generated through the redaction filter from structured data only, contain no env dump and no raw tool output. DB writes (messages, approvals including their arguments, audit table) are redacted at write time; key-like strings pasted by the user are detected and masked before storage and before being sent to a model, with a warning.
 
 ### Key hygiene (incident finding d)

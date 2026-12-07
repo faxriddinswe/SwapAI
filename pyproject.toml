@@ -19,6 +19,8 @@ classifiers = [
     "Operating System :: OS Independent",
 ]
 dependencies = [
+    "platformdirs>=4.14.9",
+    "pydantic>=2",
     "typer>=0.29",
 ]
 
@@ -37,6 +39,7 @@ dev = [
     "pre-commit",
     "pip-audit",
     "bandit",
+    "pytest-asyncio>=1.5.0",
 ]
 
 [tool.hatch.version]
@@ -63,6 +66,8 @@ files = ["src", "tests"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra --strict-markers"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 
 [tool.coverage.run]
 source = ["swapai"]

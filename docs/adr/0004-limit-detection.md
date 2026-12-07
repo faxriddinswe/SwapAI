@@ -69,3 +69,9 @@ Fake CLIs replay captured samples (golden files) against the rules. A rule canno
 - v1 has no unattended CLI failover until real limit samples are captured and rules are marked verified. Until then failover from a CLI backend is ask-first. In `swapai run` without a TTY, an unverified-rule match fails with a distinct exit code instead of switching. If the only remaining candidates are API backends, which cannot write or run commands without approval (ADR-0008), a non-TTY `swapai run` that needs writes fails with a clear exit code.
 - API backends rely on HTTP 429 plus headers, which is more standard, but provider-specific behavior is UNVERIFIED (Gemini 429: UNVERIFIED).
 - Rule files need schema validation (pydantic) and versioning.
+
+## Phase 3 implementation notes (router consumption side)
+- Candidate order: user priority (lower first), then for edit tasks CLI backends with `code_edit`, then fewest recent failures, then name. An explicit priority always beats the task-type preference (FR-22).
+- A backend's `retry_after` above `backoff_cap_seconds` is not waited for in place: the failure is recorded and the router moves to the next backend.
+- The handoff hook runs under a 30 s timeout; a hook error or timeout never blocks failover.
+- Cooldown reasons stored are fixed short labels, never raw backend output. Router events and `last_error` text pass through the redactor.
