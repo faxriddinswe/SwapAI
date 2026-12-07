@@ -1,0 +1,72 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "swapai"
+dynamic = ["version"]
+description = "Self-hosted terminal agent that routes work across AI providers and fails over on usage limits."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Faxriddin Baxtiyorov" }]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Operating System :: OS Independent",
+]
+dependencies = [
+    "typer>=0.29",
+]
+
+[project.urls]
+Repository = "https://github.com/faxriddinswe/SwapAI"
+
+[project.scripts]
+swapai = "swapai.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "pytest-cov",
+    "ruff",
+    "mypy",
+    "pre-commit",
+    "pip-audit",
+    "bandit",
+]
+
+[tool.hatch.version]
+path = "src/swapai/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/swapai"]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "C4", "SIM", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+files = ["src", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+
+[tool.coverage.run]
+source = ["swapai"]
+branch = true
+
+[tool.bandit]
+exclude_dirs = ["tests", ".venv"]
