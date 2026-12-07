@@ -3,6 +3,7 @@ from __future__ import annotations
 import multiprocessing
 import os
 import sqlite3
+import sys
 import threading
 import time
 from pathlib import Path
@@ -232,11 +233,15 @@ def test_busy_vs_corrupt_messages(tmp_path: Path) -> None:
     assert "is corrupt" not in str(ei.value) and calls > 1
 
 
-def test_directory_path_and_foreign_owner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_directory_path_is_refused(tmp_path: Path) -> None:
     d = tmp_path / "adir"
     d.mkdir()
     with pytest.raises(CooldownStoreError, match="directory"):
         CooldownStore(d)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX ownership check only")
+def test_foreign_owner_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     path = tmp_path / "state.db"
     CooldownStore(path).close()
     monkeypatch.setattr(os, "getuid", lambda: os.stat(path).st_uid + 1)
