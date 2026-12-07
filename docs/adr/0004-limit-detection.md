@@ -74,4 +74,5 @@ Fake CLIs replay captured samples (golden files) against the rules. A rule canno
 - Candidate order: user priority (lower first), then for edit tasks CLI backends with `code_edit`, then fewest recent failures, then name. An explicit priority always beats the task-type preference (FR-22).
 - A backend's `retry_after` above `backoff_cap_seconds` is not waited for in place: the failure is recorded and the router moves to the next backend.
 - The handoff hook runs under a 30 s timeout; a hook error or timeout never blocks failover.
+- A `TransientError` with `output_started=True` is never retried in place (the streamed text would print twice): the failure is recorded, the router moves to the next backend and emits a `restart` event before it starts, so the UI can discard the partial output.
 - Cooldown reasons stored are fixed short labels, never raw backend output. Router events and `last_error` text pass through the redactor.

@@ -12,7 +12,16 @@ class SwapAIError(Exception):
 
 
 class BackendError(SwapAIError):
-    """A backend failed in a way that is not a limit, auth or transient problem."""
+    """A backend failed in a way that is not a limit, auth or transient problem.
+
+    Two side-effect flags tell the router what already happened before the failure, so a
+    retry or failover cannot silently duplicate it. Backends set them on the instance:
+    ``output_started``: assistant text was already streamed to the user.
+    ``tools_ran``: at least one tool (write_file, run_command, ...) already executed.
+    """
+
+    output_started: bool = False
+    tools_ran: bool = False
 
     def __init__(self, message: str, *, backend: str | None = None) -> None:
         super().__init__(message)
@@ -62,10 +71,14 @@ class TransientError(BackendError):
         message: str = "transient backend error",
         *,
         retry_after: float | None = None,
+        output_started: bool = False,
         backend: str | None = None,
     ) -> None:
         super().__init__(message, backend=backend)
         self.retry_after = retry_after
+        # True when assistant text was already streamed to the user before the failure.
+        # Retrying the same backend would print that text twice (see router).
+        self.output_started = output_started
 
 
 class Cancelled(SwapAIError):

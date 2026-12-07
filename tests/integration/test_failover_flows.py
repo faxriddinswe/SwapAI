@@ -11,7 +11,9 @@ from swapai.backends.base import (
     BackendKind,
     CancelToken,
     Capabilities,
+    ChunkCallback,
     Context,
+    Result,
     TaskType,
 )
 from swapai.backends.registry import BackendRegistry
@@ -365,3 +367,31 @@ async def test_two_routers_share_cooldown_file(tmp_path: Path) -> None:
     assert await h.run() == "b"  # router 1 hits limit
     assert await h.run(router=router2) == "b"
     assert a2.calls == 1
+
+
+async def test_stream_half_then_limit_fails_over_with_restart(tmp_path: Path) -> None:
+    """Partial output streamed, then a limit: RESTART precedes the next backend's output."""
+
+    class HalfThenLimit(FakeBackend):
+        async def run(
+            self,
+            task: str,
+            context: Context,
+            cancel: CancelToken,
+            on_chunk: ChunkCallback | None = None,
+        ) -> Result:
+            self.calls += 1
+            if on_chunk is not None:
+                on_chunk("partial")
+            err = LimitError(reset_at=T0 + 600)
+            err.output_started = True
+            raise err
+
+    a = HalfThenLimit("a")
+    h = Harness(tmp_path, [a, FakeBackend("b")], PRIO)
+    assert await h.run() == "b"
+    kinds = [str(e.kind) for e in h.events]
+    assert kinds.count("restart") == 1
+    assert kinds.index("restart") < max(i for i, k in enumerate(kinds) if k == "start")
+    assert h.handoffs == [("a", "limit;output_started")]
+    assert h.cooldowns.get_until("a", T0) == T0 + 600

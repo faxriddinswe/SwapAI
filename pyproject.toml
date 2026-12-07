@@ -19,6 +19,7 @@ classifiers = [
     "Operating System :: OS Independent",
 ]
 dependencies = [
+    "httpx>=0.29.0",
     "platformdirs>=4.14.9",
     "pydantic>=2",
     "typer>=0.29",

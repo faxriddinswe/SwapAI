@@ -22,6 +22,22 @@ Last updated: Phase 1. Dev machine is Linux. Anything not listed as VERIFIED is 
 | Gemini API base `https://generativelanguage.googleapis.com/v1beta`, header `x-goog-api-key`, models list works (e.g. gemini-2.5-flash) | Phase 0 |
 | Tooling: uv 0.13.8, git 2.53.0, node 26.13.1, Python 3.12.16 and 3.14.4 | dev machine |
 
+### 2.1 API provider facts verified in Phase 4 (real calls, 2026-12-07)
+
+| Fact | Provider |
+|------|----------|
+| OpenAI-compatible chat endpoint `POST https://generativelanguage.googleapis.com/v1beta/openai/chat/completions` with `Authorization: Bearer <key>` works. Model `gemini-3.5-flash-lite` answers; `usage` has `prompt_tokens`/`completion_tokens`/`total_tokens` | Gemini API |
+| Streaming (`stream:true`, `stream_options.include_usage:true`) sends SSE `data:` lines with `choices[0].delta.content`, a cumulative `usage` object in every chunk, `finish_reason` on the last content chunk, then `data: [DONE]` | Gemini API |
+| Tool calling returns `choices[0].message.tool_calls[]` with `id`, `function.name`, `function.arguments` (a JSON string) and `finish_reason: "tool_calls"` | Gemini API |
+| Gemini 3 responses add `extra_content.google.thought_signature` to messages and tool calls. Whether it must be echoed back in multi-turn tool use is UNVERIFIED, so the adapter preserves it | Gemini API |
+| Error bodies are a JSON **array**: `[{"error":{"code","message","status"}}]` | Gemini API |
+| A retired model returns HTTP 404 `NOT_FOUND` ("no longer available to new users"; `gemini-2.5-flash` hit this). This is a config error, not a limit | Gemini API |
+| An invalid key returns HTTP **400** `INVALID_ARGUMENT` "Please pass a valid API key" (not 401), so auth classification must look at the message too | Gemini API |
+| `GET https://api.groq.com/openai/v1/models` without a key returns HTTP 401 `{"error":{"message":"Invalid API Key","type":"invalid_request_error","code":"invalid_api_key"}}` | Groq |
+| `GET https://openrouter.ai/api/v1/models` is public (HTTP 200) | OpenRouter |
+
+Still UNVERIFIED for API backends: 429 body/headers/`Retry-After` for every provider (no limit was triggered), Groq and OpenRouter success/streaming/tool-call shapes (no keys used), streaming of tool-call fragments for any provider, and whether free-tier requests are used for training (read each provider's terms).
+
 ## 3. UNVERIFIED items
 
 ### Limit and failure behavior (highest risk)

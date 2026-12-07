@@ -2,6 +2,11 @@
 
 Candidate ordering: user priority first (lower number first); for EDIT tasks a CLI backend with
 code_edit capability wins ties at equal priority; then fewest recent failures; then name.
+
+A TransientError with output_started or tools_ran set is never retried in place (text would print
+twice / tools would repeat): the failure is recorded and the router moves on. On any failover after
+output_started a RESTART event precedes the next backend; after tools_ran a TOOLS_RAN event also
+does, and the handoff reason carries 'output_started' / 'tools_ran' markers.
 """
 
 from __future__ import annotations
@@ -12,9 +17,6 @@ import math
 import random
 import time
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass
-from datetime import datetime
-from enum import StrEnum
 
 from swapai.backends.base import (
     Backend,
@@ -37,65 +39,22 @@ from swapai.core.errors import (
     NoBackendAvailable,
     TransientError,
 )
+from swapai.core.router_events import (
+    EventKind,
+    EventListener,
+    RouterEvent,
+)
+from swapai.core.router_events import clean as _clean
+from swapai.core.router_events import hhmm as _hhmm
+from swapai.core.router_events import redact as _redact
+from swapai.core.router_events import short as _short
+from swapai.core.router_handoff import run_handoff
 from swapai.core.usage import UsageTracker
-from swapai.security.redact import get_default_redactor
 
 HandoffHook = Callable[[str, str], Awaitable[None]]
 SleepFn = Callable[[float], Awaitable[None]]
-_DETAIL_MAX = 160
 HANDOFF_TIMEOUT_SECONDS = 30.0
-
-
-class EventKind(StrEnum):
-    START = "start"
-    LIMIT = "limit"
-    SWITCH = "switch"
-    RETRY = "retry"
-    AUTH = "auth"
-    CONFIG = "config"
-    FAILURE = "failure"
-    EXHAUSTED = "exhausted"
-
-
-EventListener = Callable[["RouterEvent"], None]
-
-
-@dataclass(frozen=True)
-class RouterEvent:
-    kind: EventKind
-    backend: str
-    detail: str
-
-
-def _short(text: str) -> str:
-    """Redact, collapse whitespace and truncate. Safe for events and stored strings."""
-    return " ".join(get_default_redactor().redact(text).split())[:_DETAIL_MAX]
-
-
-def _redact(text: str) -> str:
-    return get_default_redactor().redact(text)
-
-
-def _clean(exc: BackendError) -> BackendError:
-    """Fresh copy of ``exc`` (same class family) with redacted, truncated text; no chaining."""
-    msg = _short(str(exc))
-    if isinstance(exc, LimitError):
-        return LimitError(msg, reset_at=exc.reset_at, backend=exc.backend)
-    if isinstance(exc, AuthError):
-        hint = _short(exc.fix_hint) if exc.fix_hint else None
-        return AuthError(msg, fix_hint=hint, backend=exc.backend)
-    if isinstance(exc, TransientError):
-        return TransientError(msg, retry_after=exc.retry_after, backend=exc.backend)
-    if isinstance(exc, BackendConfigError):
-        return BackendConfigError(msg, backend=exc.backend)
-    return BackendError(msg, backend=exc.backend)
-
-
-def _hhmm(epoch: float) -> str:
-    try:
-        return datetime.fromtimestamp(epoch).strftime("%H:%M")
-    except (OverflowError, OSError, ValueError):
-        return "later"
+__all__ = ["HANDOFF_TIMEOUT_SECONDS", "EventKind", "EventListener", "Router", "RouterEvent"]
 
 
 class Router:
@@ -244,6 +203,14 @@ class Router:
             except TransientError as exc:
                 if cancel.cancelled:
                     raise Cancelled("cancelled") from exc
+                if exc.output_started or exc.tools_ran:
+                    self._emit(
+                        listener,
+                        EventKind.FAILURE,
+                        backend.name,
+                        "failed after output/tools; not retrying in place",
+                    )
+                    raise
                 if attempt >= self._settings.max_transient_retries:
                     raise
                 if self._retry_after_too_long(exc):
@@ -277,37 +244,6 @@ class Router:
         default = min(self._settings.cooldown_seconds_if_no_reset, MAX_COOLDOWN_SECONDS)
         return now + default, "default"
 
-    async def _run_handoff(
-        self, name: str, cancel: CancelToken, listener: EventListener | None
-    ) -> None:
-        if self._handoff is None:
-            return
-        hook = asyncio.ensure_future(self._handoff(name, "limit"))
-        waiter = asyncio.ensure_future(cancel.wait())
-        try:
-            await asyncio.wait(
-                {hook, waiter},
-                timeout=HANDOFF_TIMEOUT_SECONDS,
-                return_when=asyncio.FIRST_COMPLETED,
-            )
-        finally:
-            for t in (hook, waiter):
-                if not t.done():
-                    t.cancel()
-            await asyncio.gather(hook, waiter, return_exceptions=True)
-        if cancel.cancelled:
-            raise Cancelled("cancelled")
-        if hook.cancelled():
-            self._emit(listener, EventKind.FAILURE, name, "handoff hook timed out")
-            return
-        hook_exc = hook.exception()
-        if isinstance(hook_exc, Cancelled):
-            raise Cancelled("cancelled")
-        if hook_exc is not None:
-            self._emit(
-                listener, EventKind.FAILURE, name, f"handoff hook failed: {type(hook_exc).__name__}"
-            )
-
     async def _handle_failure(
         self,
         backend: Backend,
@@ -326,7 +262,20 @@ class Router:
             self._emit(
                 listener, EventKind.LIMIT, name, f"usage limit; cooldown until {_hhmm(until)}"
             )
-            await self._run_handoff(name, cancel, listener)
+            reason = "limit"
+            if exc.output_started:
+                reason += ";output_started"
+            if exc.tools_ran:
+                reason += ";tools_ran"
+            if self._handoff is not None:
+                await run_handoff(
+                    self._handoff,
+                    name,
+                    reason,
+                    cancel,
+                    lambda detail: self._emit(listener, EventKind.FAILURE, name, detail),
+                    HANDOFF_TIMEOUT_SECONDS,
+                )
         elif isinstance(exc, AuthError):
             self._disabled[name] = "auth"
             hint = exc.fix_hint or "check credentials"
@@ -353,6 +302,8 @@ class Router:
         forced = forced_backend
         tried: set[str] = set()
         previous: str | None = None
+        restart_pending = False
+        tools_pending = False
         while True:
             if cancel.cancelled:
                 raise Cancelled("cancelled")
@@ -368,6 +319,23 @@ class Router:
             backend = candidates[0]
             if previous is not None:
                 self._emit(on_event, EventKind.SWITCH, backend.name, f"switching from {previous}")
+            if restart_pending:
+                restart_pending = False
+                self._emit(
+                    on_event,
+                    EventKind.RESTART,
+                    backend.name,
+                    f"previous partial output is discarded; restarting on {backend.name}",
+                )
+            if tools_pending:
+                tools_pending = False
+                self._emit(
+                    on_event,
+                    EventKind.TOOLS_RAN,
+                    backend.name,
+                    f"tools already executed on {previous}; the next backend continues from "
+                    "the changed working tree",
+                )
             self._emit(on_event, EventKind.START, backend.name, context.task_type.value)
             failure: BackendError | None = None
             was_cancelled = False
@@ -389,6 +357,8 @@ class Router:
                     raise _clean(failure) from None
                 tried.add(backend.name)
                 previous = backend.name
+                restart_pending = failure.output_started
+                tools_pending = failure.tools_ran
                 continue
             if result is None:  # pragma: no cover - loop invariant
                 raise BackendError("internal router error: no result", backend=backend.name)

@@ -421,7 +421,7 @@ async def test_absurd_stored_cooldown_does_not_crash(tmp_path: Path) -> None:
 
 
 def test_hhmm_never_raises() -> None:
-    from swapai.core.router import _hhmm
+    from swapai.core.router_events import hhmm as _hhmm
 
     assert _hhmm(1e300) == "later"
     assert _hhmm(float("inf")) == "later"
@@ -581,3 +581,90 @@ async def test_exhausted_message_redacted(tmp_path: Path) -> None:
     env = Env(tmp_path, [FakeBackend("Bearer-abcdefghijklmnop", available=False)])
     with pytest.raises(NoBackendAvailable):
         await env.run()
+
+
+async def test_output_started_no_inplace_retry_and_restart_event(tmp_path: Path) -> None:
+    a = FakeBackend("a", script=[TransientError(output_started=True)])
+    env = Env(tmp_path, [a, FakeBackend("b")], {"a": BackendSettings(priority=1)})
+    assert await env.run() == "b"
+    assert a.calls == 1 and env.sleeps == []
+    restarts = [e for e in env.events if e.kind == EventKind.RESTART]
+    assert len(restarts) == 1 and restarts[0].backend == "b"
+    kinds = env.kinds()
+    assert kinds.index(EventKind.RESTART) < len(kinds) - 1 - kinds[::-1].index(EventKind.START)
+    assert env.store.recent_failures("a", env.clock(), 3600) == 1
+
+
+async def test_output_not_started_keeps_retries_without_restart(tmp_path: Path) -> None:
+    a = FakeBackend("a", script=[TransientError(), "ok"])
+    env = Env(tmp_path, [a])
+    assert await env.run() == "a"
+    assert a.calls == 2 and len(env.sleeps) == 1
+    assert EventKind.RESTART not in env.kinds()
+
+
+async def test_output_started_last_backend_exhausts(tmp_path: Path) -> None:
+    env = Env(tmp_path, [FakeBackend("a", script=[TransientError(output_started=True)])])
+    with pytest.raises(NoBackendAvailable):
+        await env.run()
+    assert EventKind.RESTART not in env.kinds()
+
+
+async def test_forced_output_started_preserved(tmp_path: Path) -> None:
+    a = FakeBackend("a", script=[TransientError("x", output_started=True)])
+    env = Env(tmp_path, [a, FakeBackend("b")])
+    with pytest.raises(TransientError) as ei:
+        await env.run(forced="a")
+    assert ei.value.output_started is True and a.calls == 1
+
+
+def _flagged(exc: BackendError, *, out: bool = False, tools: bool = False) -> BackendError:
+    exc.output_started = out
+    exc.tools_ran = tools
+    return exc
+
+
+async def test_transient_after_tools_ran_no_inplace_retry(tmp_path: Path) -> None:
+    a = FakeBackend("a", script=[_flagged(TransientError(), tools=True)])
+    env = Env(tmp_path, [a, FakeBackend("b")], {"a": BackendSettings(priority=1)})
+    assert await env.run() == "b"
+    assert a.calls == 1 and env.sleeps == []
+    kinds = env.kinds()
+    assert kinds.count(EventKind.TOOLS_RAN) == 1 and EventKind.RESTART not in kinds
+    assert kinds.index(EventKind.TOOLS_RAN) < len(kinds) - 1 - kinds[::-1].index(EventKind.START)
+    ev = next(e for e in env.events if e.kind == EventKind.TOOLS_RAN)
+    assert "changed working tree" in ev.detail and ev.backend == "b"
+
+
+async def test_limit_after_partial_output_single_restart_and_handoff_markers(
+    tmp_path: Path,
+) -> None:
+    a = FakeBackend("a", script=[_flagged(LimitError(), out=True, tools=True)])
+    env = Env(tmp_path, [a, FakeBackend("b")], {"a": BackendSettings(priority=1)})
+    assert await env.run() == "b"
+    assert env.kinds().count(EventKind.RESTART) == 1
+    assert env.kinds().count(EventKind.TOOLS_RAN) == 1
+    assert env.handoffs == [("a", "limit;output_started;tools_ran")]
+
+
+async def test_flags_false_unchanged_behaviour(tmp_path: Path) -> None:
+    a = FakeBackend("a", script=[LimitError()])
+    env = Env(tmp_path, [a, FakeBackend("b")], {"a": BackendSettings(priority=1)})
+    await env.run()
+    assert env.handoffs == [("a", "limit")]
+    assert EventKind.RESTART not in env.kinds() and EventKind.TOOLS_RAN not in env.kinds()
+
+
+async def test_forced_preserves_both_flags(tmp_path: Path) -> None:
+    for exc in (
+        _flagged(BackendError("x"), out=True, tools=True),
+        _flagged(LimitError("x"), out=True, tools=True),
+        _flagged(AuthError("x"), out=True, tools=True),
+        _flagged(BackendConfigError("x"), out=True, tools=True),
+        _flagged(TransientError("x"), out=True, tools=True),
+    ):
+        env = Env(tmp_path / type(exc).__name__, [FakeBackend("a", script=[exc])])
+        with pytest.raises(BackendError) as ei:
+            await env.run(forced="a")
+        assert ei.value.output_started is True and ei.value.tools_ran is True
+        assert ei.value is not exc

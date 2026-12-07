@@ -37,7 +37,7 @@ Plain statements of v1 scope:
 - FR-12: CLI backends: Claude Code, Codex CLI. Gemini: the Gemini API is the supported path; Gemini CLI is experimental, off by default, API-key auth only, personal-OAuth blocked. Each CLI runs as a non-interactive subprocess with cwd = project root.
 - FR-13: API backends: Gemini API, Groq, OpenRouter. An OpenAI-compatible adapter is enabled per provider only after verification (UNVERIFIED for all three).
 - FR-14: Backends are enabled/disabled and prioritized in user config.
-- FR-15: API tools `read_file`, `list_dir`, `search`, `write_file`, `run_command`, confined to the project root (resolved-path check, symlink-safe, deny access to `.swapai/`). Default level `ask`: writes and commands need approval, with a per-session allow-edits toggle.
+- FR-15: API tools `read_file`, `list_dir`, `search`, `write_file`, `run_command`, confined to the project root (resolved-path check, symlink-safe; `.swapai/` is readable so the handoff can be read, but never writable; credential files need approval to read and are never writable; files that execute code on the next command always need approval to write). Default level `ask`: writes and commands need approval, with a per-session allow-edits toggle.
 - FR-16: CLI backends run at `edit-restricted` by default for edit tasks, `read-only` for Q&A. No bypass modes (section 2).
 
 ### 3.3 Router

@@ -11,4 +11,9 @@ description = "Synthetic secrets in redaction and failover tests"
 paths = [
   '''tests/unit/test_redact\.py''',
   '''tests/integration/test_failover_flows\.py''',
+  '''tests/unit/test_net_http\.py''',
+  '''tests/unit/test_openai_compat\.py''',
+  '''tests/unit/test_tools_approval\.py''',
+  '''tests/unit/test_tools_command\.py''',
+  '''tests/unit/test_tools_fs\.py''',
 ]
